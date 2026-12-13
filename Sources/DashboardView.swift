@@ -141,6 +141,8 @@ struct DashboardView: View {
 
                 WeekKmCard(days: store.weekKm, total: store.weekTotal, avg: store.weekAvg)
 
+                WeekTimeCard(days: store.weekKm, totalSec: store.weekSecTotal, avgSec: store.weekSecAvg)
+
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
