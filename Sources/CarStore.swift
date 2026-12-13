@@ -79,6 +79,7 @@ struct DayKm: Identifiable {
     let md: String
     let weekday: String
     let km: Double
+    let sec: Int
     let isToday: Bool
 }
 
@@ -98,6 +99,8 @@ final class CarStore: ObservableObject {
     @Published var weekKm: [DayKm] = []
     @Published var weekTotal: Double = 0
     @Published var weekAvg: Double = 0
+    @Published var weekSecTotal: Int = 0
+    @Published var weekSecAvg: Int = 0
     private var lastWeekLoad: Date?
     @Published var maint: MaintInfo? = nil
     @Published var refuelItems: [RefuelItem] = []
@@ -575,11 +578,14 @@ final class CarStore: ObservableObject {
                 DayKm(md: (d["md"] as? String) ?? "",
                       weekday: (d["weekday"] as? String) ?? "",
                       km: (d["km"] as? NSNumber)?.doubleValue ?? 0,
+                      sec: (d["sec"] as? NSNumber)?.intValue ?? 0,
                       isToday: (d["is_today"] as? NSNumber)?.boolValue ?? false)
             }
             self.weekKm = list
             self.weekTotal = (root["total_km"] as? NSNumber)?.doubleValue ?? 0
             self.weekAvg = (root["avg_km"] as? NSNumber)?.doubleValue ?? 0
+            self.weekSecTotal = (root["total_s"] as? NSNumber)?.intValue ?? 0
+            self.weekSecAvg = (root["avg_s"] as? NSNumber)?.intValue ?? 0
         } catch {
         }
     }
