@@ -39,8 +39,26 @@ struct Trip: Identifiable {
     let maxCoolant: Double
     let minVoltage: Double
     let file: String
-    var favorite: Bool = false
-    var note: String = ""
+}
+
+struct MonthStat: Identifiable {
+    let ym: String
+    let trips: Int
+    let km: Double
+    let hours: Double
+    let avgSpeed: Double
+    let maxSpeed: Double
+    let l100: Double?
+
+    var id: String { ym }
+    var monthNumber: String {
+        let p = ym.split(separator: "-")
+        return p.count == 2 ? String(Int(p[1]) ?? 0) : ym
+    }
+    var year: String {
+        let p = ym.split(separator: "-")
+        return p.count == 2 ? String(p[0]) : ""
+    }
 }
 
 struct TireInfo: Identifiable, Codable {
@@ -110,6 +128,9 @@ final class CarStore: ObservableObject {
     @Published var dtcAt: Date? = nil
     @Published var tripsLoading = false
     @Published var tripsError = ""
+    @Published var monthly: [MonthStat] = []
+    @Published var monthlyLoading = false
+    @Published var monthlyError = ""
 
     // 定位
     @Published var lat: Double = 0
@@ -423,26 +444,46 @@ final class CarStore: ObservableObject {
 
 
 
-    // MARK: 行程列表
+    // MARK: 月度报告
 
-    /// 收藏 / 取消收藏（可带备注）
-    func setTripFavorite(_ trip: Trip, fav: Bool, note: String?) async {
-        guard configured, let url = URL(string: base + "/api/trips/\(trip.id)/fav") else { return }
-        var body: [String: Any] = ["fav": fav]
-        if let n = note { body["note"] = n }
-        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 15
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !token.isEmpty { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        req.httpBody = data
-        _ = try? await Net.data(for: req)
-        if let i = trips.firstIndex(where: { $0.id == trip.id }) {
-            trips[i].favorite = fav
-            if let n = note { trips[i].note = n }
+    /// 近 12 个自然月汇总：次数 / 里程 / 时长 / 平均速度 / 最高速度 / 平均油耗
+    func loadMonthly() async {
+        guard configured, let url = URL(string: base + "/api/trips/monthly?months=12") else {
+            monthlyError = "未配置"
+            return
+        }
+        monthlyLoading = true
+        monthlyError = ""
+        defer { monthlyLoading = false }
+        do {
+            let (data, http) = try await Net.get(url, token: token)
+            guard http.statusCode == 200 else {
+                monthlyError = "服务返回 " + String(http.statusCode)
+                return
+            }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = root["months"] as? [[String: Any]] else {
+                monthlyError = "数据格式不对"
+                return
+            }
+            monthly = rows.compactMap { r in
+                guard let ym = r["ym"] as? String else { return nil }
+                return MonthStat(ym: ym,
+                                 trips: Int(Self.dbl(r["trips"])),
+                                 km: Self.dbl(r["km"]),
+                                 hours: Self.dbl(r["hours"]),
+                                 avgSpeed: Self.dbl(r["avg_speed"]),
+                                 maxSpeed: Self.dbl(r["max_speed"]),
+                                 l100: (r["l100"] as? NSNumber)?.doubleValue)
+            }
+            if monthly.isEmpty { monthlyError = "暂无数据" }
+        } catch {
+            if error is CancellationError { return }
+            monthlyError = "加载失败：" + error.localizedDescription
         }
     }
+
+    // MARK: 行程列表
 
     func loadTrips() async {
         guard configured else { tripsError = "未配置"; return }
@@ -504,9 +545,7 @@ final class CarStore: ObservableObject {
                     avgSpeed: Self.dbl(r["avg_speed"]),
                     maxCoolant: Self.dbl(r["max_coolant"]),
                     minVoltage: Self.dbl(r["min_voltage"]),
-                    file: (r["csv_name"] as? String) ?? "",
-                    favorite: (r["favorite"] as? Bool) ?? ((r["favorite"] as? Int) ?? 0 == 1),
-                    note: (r["note"] as? String) ?? ""
+                    file: (r["csv_name"] as? String) ?? ""
                 ))
             }
             trips = out.sorted { $0.startTs > $1.startTs }
